@@ -107,8 +107,7 @@ namespace Microsoft.Boogie.SMTLib
       }
     }
 
-    public override Task Reset(VCExpressionGenerator generator, VCExpr queryAxioms = null,
-      CancellationToken cancellationToken = default) {
+    public override Task Reset(VCExpressionGenerator generator, VCExpr queryAxioms = null) {
       return Task.CompletedTask;
     }
 

@@ -44,10 +44,36 @@ namespace Microsoft.Boogie.SMTLib
     private void PossiblyRestart()
     {
       if (Process != null && processNeedsRestart) {
-        processNeedsRestart = false;
-        SetupProcess();
-        Process.Send(common.ToString());
+        ReplaceSolver();
       }
+    }
+
+    /// <summary>
+    /// How long to wait for the solver, which is how long it was asked to spend: options.TimeLimit is the number
+    /// SendVCOptions gives it. So this adds no limit of its own, it only stops the wait outliving the work, which
+    /// a solver that stops answering without closing a pipe would otherwise do forever. Unlimited when it is.
+    /// </summary>
+    private CancellationTokenSource SolverDeadline(CancellationToken cancellationToken = default)
+    {
+      var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+      if (options.TimeLimit > 0)
+      {
+        deadline.CancelAfter(TimeSpan.FromMilliseconds(options.TimeLimit));
+      }
+
+      return deadline;
+    }
+
+    /// <summary>
+    /// Starts a new solver now, rather than setting processNeedsRestart, which defers it to the next check. That
+    /// is too late when the reason is an answer left unread: GoBackToIdle pings the solver in between, and would
+    /// read that answer as the reply to its ping.
+    /// </summary>
+    private void ReplaceSolver()
+    {
+      processNeedsRestart = false;
+      SetupProcess();
+      Process.Send(common.ToString());
     }
 
     private void FlushAndCacheCommons()
@@ -68,6 +94,7 @@ namespace Microsoft.Boogie.SMTLib
     {
       var baseline = queryAxioms == null ? null : SaveAndResetBackground();
       currentErrorHandler = handler;
+      using var deadline = SolverDeadline(cancellationToken);
       try
       {
         if (options.SeparateLogFiles)
@@ -114,7 +141,7 @@ namespace Microsoft.Boogie.SMTLib
 
         if (Process != null)
         {
-          await Process.PingPong(cancellationToken); // flush any errors
+          await Process.PingPong(deadline.Token); // flush any errors
           Process.NewProblem(descriptiveName);
         }
 
@@ -125,7 +152,7 @@ namespace Microsoft.Boogie.SMTLib
           hasReset = false;
         }
 
-        var result = await CheckSat(cancellationToken, errorLimit);
+        var result = await CheckSat(deadline.Token, errorLimit);
         SendThisVC("(pop 1)");
 
         return result;
@@ -138,6 +165,16 @@ namespace Microsoft.Boogie.SMTLib
         currentErrorHandler.OnResourceExceeded("hard solver timeout");
         resourceCount = -1;
         processNeedsRestart = true;
+        return SolverOutcome.TimeOut;
+      }
+      // The same outcome reached the other way: the solver did not honour the limit it was given, and we stopped
+      // waiting. Unlike above, its answer to the request we abandoned is still coming, so this solver cannot be
+      // kept -- the next request on it would read that answer instead.
+      catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+      {
+        ReplaceSolver();
+        currentErrorHandler.OnResourceExceeded("solver timeout");
+        resourceCount = -1;
         return SolverOutcome.TimeOut;
       }
       finally
@@ -197,12 +234,11 @@ namespace Microsoft.Boogie.SMTLib
       NamedAssumes.UnionWith(baseline.NamedAssumes);
     }
 
-    public override async Task Reset(VCExpressionGenerator generator, VCExpr queryAxioms = null,
-      CancellationToken cancellationToken = default)
+    public override async Task Reset(VCExpressionGenerator generator, VCExpr queryAxioms = null)
     {
       gen = generator;
       SendThisVC("(reset)");
-      await RecoverIfProverCrashedAfterReset(cancellationToken);
+      await RecoverIfProverCrashedAfterReset();
       if (queryAxioms == null && 0 < common.Length)
       {
         var c = common.ToString();
@@ -216,15 +252,26 @@ namespace Microsoft.Boogie.SMTLib
       hasReset = true;
     }
 
-    private async Task RecoverIfProverCrashedAfterReset(CancellationToken cancellationToken)
+    private async Task RecoverIfProverCrashedAfterReset()
     {
-      // Bounded by the check's deadline, which this runs under. A deadline of its own would only be a second,
-      // invented limit on the same wait, and would cut short a reset that /timeLimit:0 asked to be unbounded.
-      if (await Process.GetExceptionIfProverDied(cancellationToken) is not null)
+      // Under the same deadline as a check, because it waits for the solver the same way: one that stops
+      // answering without closing a pipe would otherwise make this question never return. The deadline is linked
+      // to nothing, so any cancellation here is it, and a solver that will not say it survived the reset is one
+      // we cannot use either way.
+      using var deadline = SolverDeadline();
+      try
       {
-        // We recover the process but don't issue the `(reset)` command that fails.
-        SetupProcess();
+        if (await Process.GetExceptionIfProverDied(deadline.Token) is null)
+        {
+          return;
+        }
       }
+      catch (OperationCanceledException)
+      {
+      }
+
+      // We recover the process but don't issue the `(reset)` command that fails.
+      SetupProcess();
     }
 
     public override void FullReset(VCExpressionGenerator generator)
