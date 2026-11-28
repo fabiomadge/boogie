@@ -90,6 +90,7 @@ namespace VC
         } else {
           availableCheckers.Push(checker);
         }
+        // A closed checker frees its slot too, so that a FindCheckerFor waiting for it throws instead of hanging.
         checkersSemaphore.Release();
       }
     }
