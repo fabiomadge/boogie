@@ -337,32 +337,49 @@ namespace Microsoft.Boogie.SMTLib
     /// thread pool, where a busy pool holds back the solver's answers, and leaves the stream undrained until the
     /// solver blocks on a full pipe. Nothing disposes these streams, so a read can only fail with an IOException,
     /// which ends the reader as well.
+    ///
+    /// handleEnd runs however the reader ends, because it is what tells a waiting read that nothing more is
+    /// coming. Leaving it unreached would not lose a line; it would leave every later read waiting for one
+    /// forever, which no time limit cuts short.
+    ///
+    /// handleLine failing therefore ends this reader rather than the process. For stdout that means Boogie
+    /// reports a solver that stopped talking, which is what it has become, instead of taking the run down from a
+    /// thread it cannot catch. Verbosity makes handleLine write to the console, so a console that cannot be
+    /// written to is enough to reach this.
     /// </summary>
     private void ReadLines(StreamReader stream, Action<string> handleLine, string streamName, Action handleEnd = null)
     {
       new Thread(() =>
       {
-        while (true)
+        try
         {
-          string line;
-          try
+          while (true)
           {
-            line = stream.ReadLine();
-          }
-          catch (IOException)
-          {
-            break;
-          }
+            string line;
+            try
+            {
+              line = stream.ReadLine();
+            }
+            catch (IOException)
+            {
+              break;
+            }
 
-          if (line == null)
-          {
-            break;
-          }
+            if (line == null)
+            {
+              break;
+            }
 
-          handleLine(line);
+            handleLine(line);
+          }
         }
-
-        handleEnd?.Invoke();
+        catch (Exception)
+        {
+        }
+        finally
+        {
+          handleEnd?.Invoke();
+        }
       })
       {
         IsBackground = true,
