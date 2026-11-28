@@ -13,6 +13,8 @@ requires br1 ==> y == 1;
 requires br2 ==> z == 1; 
 //ensures
 ensures  be0 ==> x == 1;
+// Needs br1: once bar refutes br1, foo must be rechecked, which happens only if br1 is in foo's unsat core
+ensures  be1 ==> y == 1;
 {
    
 }
@@ -27,6 +29,7 @@ const {:existential true} br0: bool;
 const {:existential true} br1: bool;
 const {:existential true} br2: bool;
 const {:existential true} be0: bool;
+const {:existential true} be1: bool;
 
 
 // The output does not have any details to illustrate the flag (its an optimization)
@@ -36,5 +39,5 @@ const {:existential true} be0: bool;
 //
 // and lookout for the following lines
 //
-// Number of unsat core prover queries = 2
+// Number of unsat core prover queries = 3
 // Number of unsat core prunings = 2
