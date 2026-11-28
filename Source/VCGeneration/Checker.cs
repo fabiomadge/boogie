@@ -66,7 +66,7 @@ namespace Microsoft.Boogie
 
       status = CheckerStatus.Idle;
       try {
-        await thmProver.GoBackToIdle().WaitAsync(TimeSpan.FromMilliseconds(100));
+        await thmProver.GoBackToIdle();
         Pool.AddChecker(this);
       }
       catch(Exception) {
