@@ -49,22 +49,6 @@ namespace Microsoft.Boogie.SMTLib
     }
 
     /// <summary>
-    /// How long to wait for the solver, which is how long it was asked to spend: options.TimeLimit is the number
-    /// SendVCOptions gives it. So this adds no limit of its own, it only stops the wait outliving the work, which
-    /// a solver that stops answering without closing a pipe would otherwise do forever. Unlimited when it is.
-    /// </summary>
-    private CancellationTokenSource SolverDeadline(CancellationToken cancellationToken = default)
-    {
-      var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-      if (options.TimeLimit > 0)
-      {
-        deadline.CancelAfter(TimeSpan.FromMilliseconds(options.TimeLimit));
-      }
-
-      return deadline;
-    }
-
-    /// <summary>
     /// Starts a new solver now, rather than setting processNeedsRestart, which defers it to the next check. That
     /// is too late when the reason is an answer left unread: GoBackToIdle pings the solver in between, and would
     /// read that answer as the reply to its ping.
