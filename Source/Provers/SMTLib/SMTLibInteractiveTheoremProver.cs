@@ -32,13 +32,22 @@ namespace Microsoft.Boogie.SMTLib
 
     protected internal override ScopedNamer Namer => finalNamer ?? (commonNamer ??= GetNamer(libOptions, options));
 
-    public override Task GoBackToIdle()
+    /// <summary>
+    /// How long a solver gets to say it is still there before its checker is discarded instead of reused. The
+    /// value Checker used to wait, moved here so that giving up cancels the ping: waiting for it from outside
+    /// left it holding the solver's lock, and the next request on that solver queued behind it.
+    /// </summary>
+    private static readonly TimeSpan IdlePingTimeout = TimeSpan.FromMilliseconds(100);
+
+    public override async Task GoBackToIdle()
     {
       if (Process == null) {
         processNeedsRestart = true;
-        return Task.CompletedTask;
+        return;
       }
-      return Process.PingPong();
+
+      using var deadline = new CancellationTokenSource(IdlePingTimeout);
+      await Process.PingPong(deadline.Token);
     }
 
     private void PossiblyRestart()
@@ -636,7 +645,8 @@ namespace Microsoft.Boogie.SMTLib
     public override async Task<object> Evaluate(VCExpr expr)
     {
       string vcString = VCExpr2String(expr, 1);
-      var resp = await SendVcRequest($"(get-value ({vcString}))");
+      using var deadline = SolverDeadline();
+      var resp = await SendVcRequest($"(get-value ({vcString}))", deadline.Token);
       if (resp == null)
       {
         throw new VCExprEvaluationException();
@@ -737,7 +747,8 @@ namespace Microsoft.Boogie.SMTLib
     public override async Task<List<string>> UnsatCore()
     {
       SendThisVC("(get-unsat-core)");
-      var resp = await SendVcRequest("(get-unsat-core)");
+      using var deadline = SolverDeadline();
+      var resp = await SendVcRequest("(get-unsat-core)", deadline.Token);
       return ParseUnsatCore(resp.ToString());
     }
 
