@@ -131,10 +131,6 @@ public class VerificationTask : IVerificationTask {
       var collector = new VerificationResultCollector(Split.Options);
       var beginCheckTask = engine.LargeThreadTaskFactory.StartNew(() => Split.BeginCheck(Split.Run.OutputWriter, checker, collector,
         modelViewInfo, timeout, Split.Run.Implementation.GetResourceLimit(Split.Options), cancellationToken), cancellationToken).Unwrap();
-      if (timeout != 0)
-      {
-        beginCheckTask = beginCheckTask.WaitAsync(TimeSpan.FromSeconds(timeout), cancellationToken);
-      }
       await beginCheckTask;
 
       await checker.ProverTask.WaitAsync(cancellationToken);

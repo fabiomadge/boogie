@@ -66,6 +66,7 @@ namespace Microsoft.Boogie.SMTLib
       CancellationToken cancellationToken, VCExpr queryAxioms = null)
     {
       currentErrorHandler = handler;
+      using var deadline = SolverDeadline(cancellationToken);
       try
       {
         SetupProcess();
@@ -97,9 +98,17 @@ namespace Microsoft.Boogie.SMTLib
         Process.NewProblem(descriptiveName);
         checkSatSent = true;
 
-        var result = CheckSat(cancellationToken);
+        var result = CheckSat(deadline.Token);
         Pop();
         return await result;
+      }
+      // The solver did not honour the limit it was given and we stopped waiting. Nothing to clean up: this mode
+      // starts a fresh solver for every check, so the answer it still owes goes with the process.
+      catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+      {
+        currentErrorHandler.OnResourceExceeded("solver timeout");
+        resourceCount = -1;
+        return SolverOutcome.TimeOut;
       }
       finally
       {
@@ -107,7 +116,8 @@ namespace Microsoft.Boogie.SMTLib
       }
     }
 
-    public override Task Reset(VCExpressionGenerator generator, VCExpr queryAxioms = null) {
+    public override Task Reset(VCExpressionGenerator generator, VCExpr queryAxioms = null,
+      CancellationToken cancellationToken = default) {
       return Task.CompletedTask;
     }
 

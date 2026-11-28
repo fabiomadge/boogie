@@ -44,9 +44,7 @@ namespace Microsoft.Boogie.SMTLib
     private void PossiblyRestart()
     {
       if (Process != null && processNeedsRestart) {
-        processNeedsRestart = false;
-        SetupProcess();
-        Process.Send(common.ToString());
+        ReplaceSolver();
       }
     }
 
@@ -68,6 +66,7 @@ namespace Microsoft.Boogie.SMTLib
     {
       var baseline = queryAxioms == null ? null : SaveAndResetBackground();
       currentErrorHandler = handler;
+      using var deadline = SolverDeadline(cancellationToken);
       try
       {
         if (options.SeparateLogFiles)
@@ -114,7 +113,7 @@ namespace Microsoft.Boogie.SMTLib
 
         if (Process != null)
         {
-          await Process.PingPong(cancellationToken); // flush any errors
+          await Process.PingPong(deadline.Token); // flush any errors
           Process.NewProblem(descriptiveName);
         }
 
@@ -125,10 +124,19 @@ namespace Microsoft.Boogie.SMTLib
           hasReset = false;
         }
 
-        var result = await CheckSat(cancellationToken, errorLimit);
+        var result = await CheckSat(deadline.Token, errorLimit);
         SendThisVC("(pop 1)");
 
         return result;
+      }
+      // The solver did not honour the limit it was given and we stopped waiting. Its answer to the request we
+      // abandoned is still coming, so this solver cannot be kept: the next request on it would read that answer.
+      catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+      {
+        ReplaceSolver();
+        currentErrorHandler.OnResourceExceeded("solver timeout");
+        resourceCount = -1;
+        return SolverOutcome.TimeOut;
       }
       finally
       {
@@ -187,11 +195,12 @@ namespace Microsoft.Boogie.SMTLib
       NamedAssumes.UnionWith(baseline.NamedAssumes);
     }
 
-    public override async Task Reset(VCExpressionGenerator generator, VCExpr queryAxioms = null)
+    public override async Task Reset(VCExpressionGenerator generator, VCExpr queryAxioms = null,
+      CancellationToken cancellationToken = default)
     {
       gen = generator;
       SendThisVC("(reset)");
-      await RecoverIfProverCrashedAfterReset();
+      await RecoverIfProverCrashedAfterReset(cancellationToken);
       if (queryAxioms == null && 0 < common.Length)
       {
         var c = common.ToString();
@@ -205,13 +214,37 @@ namespace Microsoft.Boogie.SMTLib
       hasReset = true;
     }
 
-    private async Task RecoverIfProverCrashedAfterReset()
+    private async Task RecoverIfProverCrashedAfterReset(CancellationToken cancellationToken)
     {
-      if (await Process.GetExceptionIfProverDied() is not null)
+      // Under the same deadline as a check, because it waits for the solver the same way. A solver that will not
+      // say it survived the reset is one we cannot use either way, so giving up on the question means the same as
+      // being told it died.
+      using var deadline = SolverDeadline(cancellationToken);
+      try
       {
-        // We recover the process but don't issue the `(reset)` command that fails.
-        SetupProcess();
+        if (await Process.GetExceptionIfProverDied(deadline.Token) is null)
+        {
+          return;
+        }
       }
+      catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+      {
+      }
+
+      // We recover the process but don't issue the `(reset)` command that fails.
+      SetupProcess();
+    }
+
+    /// <summary>
+    /// Starts a new solver now, rather than setting processNeedsRestart, which defers it to the next check. That
+    /// is too late when the reason is an answer left unread: GoBackToIdle pings the solver in between, and would
+    /// read that answer as the reply to its ping.
+    /// </summary>
+    private void ReplaceSolver()
+    {
+      processNeedsRestart = false;
+      SetupProcess();
+      Process.Send(common.ToString());
     }
 
     public override void FullReset(VCExpressionGenerator generator)
@@ -746,6 +779,10 @@ namespace Microsoft.Boogie.SMTLib
       ErrorHandler handler, CancellationToken cancellationToken)
     {
       currentErrorHandler = handler;
+      // Bounded like a check, because it waits for the solver the same way. Not turned into an outcome here:
+      // UpdateUnsatCore asserts on the line after its call that the outcome is Valid, so a TimeOut would have
+      // Houdini infer from a wrong unsat core.
+      using var deadline = SolverDeadline(cancellationToken);
       try
       {
         Push();
@@ -765,7 +802,7 @@ namespace Microsoft.Boogie.SMTLib
         }
 
         PrepareCommon();
-        var outcome = await CheckSat(cancellationToken, libOptions.ErrorLimit);
+        var outcome = await CheckSat(deadline.Token, libOptions.ErrorLimit);
 
         if (outcome != SolverOutcome.Valid)
         {
@@ -774,7 +811,7 @@ namespace Microsoft.Boogie.SMTLib
         }
 
         Contract.Assert(usingUnsatCore, "SMTLib prover not setup for computing unsat cores");
-        var resp = await SendVcRequest("(get-unsat-core)", cancellationToken);
+        var resp = await SendVcRequest("(get-unsat-core)", deadline.Token);
         var unsatCore = new List<int>();
         if (resp is not null && resp.Name != "")
         {
@@ -803,6 +840,10 @@ namespace Microsoft.Boogie.SMTLib
       ErrorHandler handler, CancellationToken cancellationToken)
     {
       currentErrorHandler = handler;
+      // Bounded like a check, because it waits for the solver the same way. Not turned into an outcome here:
+      // UpdateUnsatCore asserts on the line after its call that the outcome is Valid, so a TimeOut would have
+      // Houdini infer from a wrong unsat core.
+      using var deadline = SolverDeadline(cancellationToken);
       try
       {
         // First, convert both hard and soft assumptions to SMTLIB strings
@@ -826,7 +867,7 @@ namespace Microsoft.Boogie.SMTLib
         }
 
         PrepareCommon();
-        var outcome = await CheckSatAndGetResponse(cancellationToken);
+        var outcome = await CheckSatAndGetResponse(deadline.Token);
         if (outcome != SolverOutcome.Invalid)
         {
           Pop();
@@ -845,7 +886,7 @@ namespace Microsoft.Boogie.SMTLib
           }
 
           PrepareCommon();
-          outcome = await CheckSat(cancellationToken, libOptions.ErrorLimit);
+          outcome = await CheckSat(deadline.Token, libOptions.ErrorLimit);
           if (outcome != SolverOutcome.Valid)
           {
             break;
@@ -870,7 +911,7 @@ namespace Microsoft.Boogie.SMTLib
         {
           foreach (var relaxVar in relaxVars)
           {
-            var resp = await SendVcRequest($"(get-value ({relaxVar}))", cancellationToken);
+            var resp = await SendVcRequest($"(get-value ({relaxVar}))", deadline.Token);
             if (resp == null)
             {
               break;
