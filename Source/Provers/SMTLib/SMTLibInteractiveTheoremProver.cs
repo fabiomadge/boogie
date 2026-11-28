@@ -227,11 +227,12 @@ namespace Microsoft.Boogie.SMTLib
       NamedAssumes.UnionWith(baseline.NamedAssumes);
     }
 
-    public override async Task Reset(VCExpressionGenerator generator, VCExpr queryAxioms = null)
+    public override async Task Reset(VCExpressionGenerator generator, VCExpr queryAxioms = null,
+      CancellationToken cancellationToken = default)
     {
       gen = generator;
       SendThisVC("(reset)");
-      await RecoverIfProverCrashedAfterReset();
+      await RecoverIfProverCrashedAfterReset(cancellationToken);
       if (queryAxioms == null && 0 < common.Length)
       {
         var c = common.ToString();
@@ -245,13 +246,13 @@ namespace Microsoft.Boogie.SMTLib
       hasReset = true;
     }
 
-    private async Task RecoverIfProverCrashedAfterReset()
+    private async Task RecoverIfProverCrashedAfterReset(CancellationToken cancellationToken)
     {
       // Under the same deadline as a check, because it waits for the solver the same way: one that stops
       // answering without closing a pipe would otherwise make this question never return. The deadline is linked
       // to nothing, so any cancellation here is it, and a solver that will not say it survived the reset is one
       // we cannot use either way.
-      using var deadline = SolverDeadline();
+      using var deadline = SolverDeadline(cancellationToken);
       try
       {
         if (await Process.GetExceptionIfProverDied(deadline.Token) is null)

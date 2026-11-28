@@ -339,7 +339,7 @@ namespace Microsoft.Boogie
       // wait starts inside Reset. Only a field is set here; SendVCOptions sends it to the solver during the check.
       SetTimeout(timeout);
       SetRlimit(rlimit);
-      await thmProver.Reset(gen, queryAxioms);
+      await thmProver.Reset(gen, queryAxioms, cancellationToken);
 
       ProverStart = DateTime.UtcNow;
       ProverStopwatch.Restart();
@@ -399,7 +399,8 @@ namespace Microsoft.Boogie
       throw new NotImplementedException();
     }
 
-    public override Task Reset(VCExpressionGenerator gen, VCExpr queryAxioms = null)
+    public override Task Reset(VCExpressionGenerator gen, VCExpr queryAxioms = null,
+      CancellationToken cancellationToken = default)
     {
       throw new NotImplementedException();
     }
