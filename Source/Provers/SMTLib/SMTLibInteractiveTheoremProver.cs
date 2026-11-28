@@ -806,6 +806,10 @@ namespace Microsoft.Boogie.SMTLib
       ErrorHandler handler, CancellationToken cancellationToken)
     {
       currentErrorHandler = handler;
+      // Bounded like a check, because it waits for the solver the same way. The deadline is not turned into an
+      // outcome here as it is in Check: UpdateUnsatCore asserts on the next line that the outcome is Valid, so a
+      // TimeOut would have Houdini infer from a wrong unsat core. Letting it out ends the run visibly instead.
+      using var deadline = SolverDeadline(cancellationToken);
       try
       {
         Push();
@@ -825,7 +829,7 @@ namespace Microsoft.Boogie.SMTLib
         }
 
         PrepareCommon();
-        var outcome = await CheckSat(cancellationToken, libOptions.ErrorLimit);
+        var outcome = await CheckSat(deadline.Token, libOptions.ErrorLimit);
 
         if (outcome != SolverOutcome.Valid)
         {
@@ -834,7 +838,7 @@ namespace Microsoft.Boogie.SMTLib
         }
 
         Contract.Assert(usingUnsatCore, "SMTLib prover not setup for computing unsat cores");
-        var resp = await SendVcRequest("(get-unsat-core)", cancellationToken);
+        var resp = await SendVcRequest("(get-unsat-core)", deadline.Token);
         var unsatCore = new List<int>();
         if (resp is not null && resp.Name != "")
         {
@@ -863,6 +867,10 @@ namespace Microsoft.Boogie.SMTLib
       ErrorHandler handler, CancellationToken cancellationToken)
     {
       currentErrorHandler = handler;
+      // Bounded like a check, because it waits for the solver the same way. The deadline is not turned into an
+      // outcome here as it is in Check: UpdateUnsatCore asserts on the next line that the outcome is Valid, so a
+      // TimeOut would have Houdini infer from a wrong unsat core. Letting it out ends the run visibly instead.
+      using var deadline = SolverDeadline(cancellationToken);
       try
       {
         // First, convert both hard and soft assumptions to SMTLIB strings
@@ -886,7 +894,7 @@ namespace Microsoft.Boogie.SMTLib
         }
 
         PrepareCommon();
-        var outcome = await CheckSatAndGetResponse(cancellationToken);
+        var outcome = await CheckSatAndGetResponse(deadline.Token);
         if (outcome != SolverOutcome.Invalid)
         {
           Pop();
@@ -905,7 +913,7 @@ namespace Microsoft.Boogie.SMTLib
           }
 
           PrepareCommon();
-          outcome = await CheckSat(cancellationToken, libOptions.ErrorLimit);
+          outcome = await CheckSat(deadline.Token, libOptions.ErrorLimit);
           if (outcome != SolverOutcome.Valid)
           {
             break;
@@ -930,7 +938,7 @@ namespace Microsoft.Boogie.SMTLib
         {
           foreach (var relaxVar in relaxVars)
           {
-            var resp = await SendVcRequest($"(get-value ({relaxVar}))", cancellationToken);
+            var resp = await SendVcRequest($"(get-value ({relaxVar}))", deadline.Token);
             if (resp == null)
             {
               break;
