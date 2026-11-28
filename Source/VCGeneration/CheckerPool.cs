@@ -25,6 +25,7 @@ namespace VC
     {
       await checkersSemaphore.WaitAsync(cancellationToken);
       try {
+        ObjectDisposedException.ThrowIf(disposed, this);
         if (!availableCheckers.TryPop(out var checker)) {
           checker ??= CreateNewChecker();
         }
@@ -39,11 +40,6 @@ namespace VC
     private int createdCheckers;
     private Checker CreateNewChecker()
     {
-      if (disposed)
-      {
-        throw new ObjectDisposedException(nameof(CheckerPool));
-      }
-      
       var log = Options.ProverLogFilePath;
       var index = Interlocked.Increment(ref createdCheckers) - 1;
       if (log != null && !log.Contains("@PROC@") && index > 0) {
@@ -58,7 +54,7 @@ namespace VC
       lock(availableCheckers)
       {
         disposed = true;
-        checkersSemaphore.Dispose();
+        checkersSemaphore.Release();
         while (availableCheckers.TryPop(out var checker)) {
           checker.Close();
         }
