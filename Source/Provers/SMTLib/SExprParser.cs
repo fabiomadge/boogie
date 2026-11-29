@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Channels;
@@ -13,6 +14,7 @@ public class SExprParser
   private int linePos;
   private string currLine;
   private readonly Channel<string> sexpLines = Channel.CreateUnbounded<string>();
+  private ExceptionDispatchInfo failure;
 
   public event Action<string> ErrorHandler;
 
@@ -28,6 +30,12 @@ public class SExprParser
     sexpLines.Writer.TryWrite(null);
   }
 
+  public void Fail(Exception exception)
+  {
+    failure = ExceptionDispatchInfo.Capture(exception);
+    EndInput();
+  }
+
   async Task<string> ReadLine()
   {
     if (EndOfInput)
@@ -39,6 +47,7 @@ public class SExprParser
     if (line == null)
     {
       EndOfInput = true;
+      failure?.Throw();
     }
 
     return line;

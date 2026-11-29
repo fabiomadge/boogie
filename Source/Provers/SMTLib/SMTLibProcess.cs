@@ -403,7 +403,17 @@ namespace Microsoft.Boogie.SMTLib
             break;
           }
 
-          handleLine(line);
+          try
+          {
+            handleLine(line);
+          }
+          catch (Exception e)
+          {
+            // Escaping this thread, the exception would end the process. The rest of the stream is still read,
+            // though no longer handled, because a solver whose pipe fills up stops reading what Boogie sends it.
+            sexpParser.Fail(e);
+            handleLine = _ => { };
+          }
         }
 
         handleEnd?.Invoke();
