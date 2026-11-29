@@ -367,6 +367,55 @@ Boogie program verifier finished with 0 verified, 1 error
     Assert.AreEqual("Cancelled: verification did not finish." + Environment.NewLine, writer.ToString());
   }
 
+  [TestCase(1, "-contractInfer")]
+  [TestCase(2, "-contractInfer", "-useUnsatCoreForContractInfer")]
+  public async Task HoudiniCancelledDuringACheckStops(int cancellingCheckSat, params string[] arguments) {
+    var solver = new CancelsTheRunAtCheckSatSolver(cancellingCheckSat);
+    var options = CommandLineOptions.FromArguments(TextWriter.Null, arguments);
+    options.CreateSolver = (_, _) => solver;
+    var engine = ExecutionEngine.CreateWithoutSharedCache(options);
+    Assert.AreEqual(0, Parser.Parse("procedure Foo(x: int) { assert true; }", "fakeFilename1", out var program));
+
+    var writer = new StringWriter();
+    var success = await engine.ProcessProgram(writer, program, "fakeFilename1", cancellationToken: solver.Run.Token)
+      .WaitAsync(TimeSpan.FromSeconds(10));
+    Assert.IsFalse(success);
+    Assert.AreEqual("Cancelled: verification did not finish." + Environment.NewLine, writer.ToString());
+    Assert.IsTrue(solver.Closed);
+  }
+
+  [Test]
+  public async Task HoudiniCancelledWhileExplainingStopsAndKeepsTheErrorLimit() {
+    var options = CommandLineOptions.FromArguments(TextWriter.Null, "-contractInfer", "-explainHoudini");
+    var errorLimit = options.ErrorLimit;
+    var run = new CancellationTokenSource();
+    var checkSatsAfterCancelling = 0;
+    options.CreateSolver = (libOptions, solverOptions) => new BeforeRequestProcess(libOptions, solverOptions, request => {
+      if (request != "(check-sat)") {
+        return;
+      }
+      if (run.IsCancellationRequested) {
+        checkSatsAfterCancelling++;
+      } else if (options.ErrorLimit == 1) {
+        // Houdini lowers the error limit to 1 only while it explains a refuted candidate.
+        run.Cancel();
+      }
+    });
+    var engine = ExecutionEngine.CreateWithoutSharedCache(options);
+    Assert.AreEqual(0, Parser.Parse(@"
+const {:existential true} b: bool;
+procedure Foo(x: int) returns (r: int)
+  ensures b ==> r > 0;
+{
+  r := x;
+}", "fakeFilename1", out var program));
+
+    Assert.IsFalse(await engine.ProcessProgram(TextWriter.Null, program, "fakeFilename1", cancellationToken: run.Token));
+    Assert.IsTrue(run.IsCancellationRequested);
+    Assert.AreEqual(0, checkSatsAfterCancelling);
+    Assert.AreEqual(errorLimit, options.ErrorLimit);
+  }
+
   [Test]
   public async Task RunCancelRunCancel() {
     var options = CommandLineOptions.FromArguments(TextWriter.Null);
@@ -776,6 +825,46 @@ procedure easy() ensures 1 + 1 == 0; {
       } else {
         base.Send(request);
       }
+    }
+  }
+
+  private class CancelsTheRunAtCheckSatSolver : NoopSolver {
+    private readonly int cancellingCheckSat;
+    private int checkSats;
+    public CancellationTokenSource Run { get; } = new();
+    public bool Closed { get; private set; }
+
+    public CancelsTheRunAtCheckSatSolver(int cancellingCheckSat) {
+      this.cancellingCheckSat = cancellingCheckSat;
+    }
+
+    public override Task<SExpr> SendRequest(string request, CancellationToken cancellationToken = default) {
+      if (request != "(check-sat)") {
+        return base.SendRequest(request, cancellationToken);
+      }
+      if (++checkSats < cancellingCheckSat) {
+        return Task.FromResult(new SExpr("unsat"));
+      }
+      Run.Cancel();
+      return new TaskCompletionSource<SExpr>().Task.WaitAsync(cancellationToken);
+    }
+
+    public override void Close() {
+      Closed = true;
+    }
+  }
+
+  private class BeforeRequestProcess : SMTLibProcess {
+    private readonly Action<string> beforeRequest;
+
+    public BeforeRequestProcess(SMTLibOptions libOptions, SMTLibSolverOptions options, Action<string> beforeRequest)
+      : base(libOptions, options) {
+      this.beforeRequest = beforeRequest;
+    }
+
+    public override Task<SExpr> SendRequest(string request, CancellationToken cancellationToken = default) {
+      beforeRequest(request);
+      return base.SendRequest(request, cancellationToken);
     }
   }
 
