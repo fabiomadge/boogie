@@ -21,6 +21,11 @@ namespace VC
     SolverKind? SolverUsed,
     IReadOnlyList<Declaration> DeclarationsAfterPruning
   ) {
+    /// <summary>
+    /// What the solver reported as errors during the check, such as an option it does not know.
+    /// </summary>
+    public IReadOnlyList<string> SolverErrors { get; init; } = Array.Empty<string>();
+
     public void ComputePerAssertOutcomes(out Dictionary<AssertCmd, SolverOutcome> perAssertOutcome,
       out Dictionary<AssertCmd, Counterexample> perAssertCounterExamples) {
       perAssertOutcome = new();
