@@ -58,6 +58,7 @@ public class SExprParser
       if (line == null)
       {
         EndOfInput = true;
+        HandleErrorLines();
         return null;
       }
 
