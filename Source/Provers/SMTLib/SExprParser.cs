@@ -13,7 +13,7 @@ public class SExprParser
 {
   private int linePos;
   private string currLine;
-  private readonly Channel<string> sexpLines = Channel.CreateUnbounded<string>();
+  private readonly Channel<(string Line, bool IsError)> sexpLines = Channel.CreateUnbounded<(string, bool)>();
   private ExceptionDispatchInfo failure;
 
   public event Action<string> ErrorHandler;
@@ -22,12 +22,12 @@ public class SExprParser
 
   public void AddLine(string line)
   {
-    sexpLines.Writer.TryWrite(line);
+    sexpLines.Writer.TryWrite((line, false));
   }
 
   public void EndInput()
   {
-    sexpLines.Writer.TryWrite(null);
+    sexpLines.Writer.TryWrite((null, false));
   }
 
   internal void Fail(Exception exception)
@@ -36,21 +36,46 @@ public class SExprParser
     EndInput();
   }
 
+  /// <summary>
+  /// Lines the solver wrote to its error stream, handled by whoever reads its output, in the order they arrived.
+  /// </summary>
+  internal event Action<string> ErrorLine;
+
+  internal void AddErrorLine(string line)
+  {
+    sexpLines.Writer.TryWrite((line, true));
+  }
+
+  internal void HandleErrorLines()
+  {
+    while (sexpLines.Reader.TryPeek(out var next) && next.IsError && sexpLines.Reader.TryRead(out next))
+    {
+      ErrorLine?.Invoke(next.Line);
+    }
+  }
+
   async Task<string> ReadLine()
   {
-    if (EndOfInput)
+    while (!EndOfInput)
     {
-      return null;
+      var (line, isError) = await sexpLines.Reader.ReadAsync();
+      if (isError)
+      {
+        ErrorLine?.Invoke(line);
+      }
+      else if (line != null)
+      {
+        return line;
+      }
+      else
+      {
+        EndOfInput = true;
+        HandleErrorLines();
+        failure?.Throw();
+      }
     }
 
-    var line = await sexpLines.Reader.ReadAsync();
-    if (line == null)
-    {
-      EndOfInput = true;
-      failure?.Throw();
-    }
-
-    return line;
+    return null;
   }
   
   async Task<char> SkipWs()

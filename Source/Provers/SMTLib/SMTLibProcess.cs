@@ -61,7 +61,8 @@ namespace Microsoft.Boogie.SMTLib
         solver.Start();
         toProver = solver.StandardInput;
         ReadLines(solver.StandardOutput, SolverOutputReceived, "OUT", sexpParser.EndInput);
-        ReadLines(solver.StandardError, SolverErrorReceived, "ERR");
+        sexpParser.ErrorLine += SolverErrorReceived;
+        ReadLines(solver.StandardError, sexpParser.AddErrorLine, "ERR");
       }
       catch (System.ComponentModel.Win32Exception e)
       {
@@ -287,10 +288,6 @@ namespace Microsoft.Boogie.SMTLib
 
     public override void Close()
     {
-      lock (errorsBeforeHandler)
-      {
-        errorHandler = null;
-      }
       try
       {
         TotalUserTime += solver.UserProcessorTime;
@@ -307,40 +304,7 @@ namespace Microsoft.Boogie.SMTLib
       DisposeProver();
     }
 
-    private Action<string> errorHandler;
-
-    /// <summary>
-    /// Holds what the solver said before anyone subscribed, and hands it over on subscription. The error reader
-    /// starts with the solver, which is before the prover attaches its handler, and a solver that complains at
-    /// once -- about one of its own options, say -- would otherwise go unheard, leaving its check trusted.
-    /// </summary>
-    private readonly List<string> errorsBeforeHandler = new();
-
-    public override event Action<string> ErrorHandler
-    {
-      add
-      {
-        List<string> said;
-        lock (errorsBeforeHandler)
-        {
-          errorHandler += value;
-          said = new List<string>(errorsBeforeHandler);
-          errorsBeforeHandler.Clear();
-        }
-
-        foreach (var msg in said)
-        {
-          value(msg);
-        }
-      }
-      remove
-      {
-        lock (errorsBeforeHandler)
-        {
-          errorHandler -= value;
-        }
-      }
-    }
+    public override event Action<string> ErrorHandler;
 
     private void HandleError(string msg)
     {
@@ -349,24 +313,18 @@ namespace Microsoft.Boogie.SMTLib
         Console.WriteLine("[SMT-ERR-{0}] Handling error: {1}", smtProcessId, msg);
       }
 
-      Action<string> handler;
-      lock (errorsBeforeHandler)
-      {
-        handler = errorHandler;
-        if (handler == null)
-        {
-          errorsBeforeHandler.Add(msg);
-          return;
-        }
-      }
-
-      handler(msg);
+      ErrorHandler?.Invoke(msg);
     }
 
     public override void AddErrorHandler(Action<string> handler)
     {
       ErrorHandler += handler;
       sexpParser.ErrorHandler += HandleError;
+    }
+
+    internal override void HandlePendingErrors()
+    {
+      sexpParser.HandleErrorLines();
     }
 
     #region handling input from the prover
