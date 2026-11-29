@@ -18,6 +18,7 @@ namespace Microsoft.Boogie.SMTLib
     private readonly SemaphoreSlim asyncLock = new(1);
     private TextWriter toProver;
     private bool writeFailed;
+    private readonly List<string> solverErrors = new();
     private readonly int smtProcessId;
     private static int smtProcessIdSeq = 0;
     private ConsoleCancelEventHandler cancelEvent;
@@ -238,7 +239,10 @@ namespace Microsoft.Boogie.SMTLib
           if (sexpParser.EndOfInput) {
             // The output can end before the exit shows.
             throw new ProverDiedException(solver.WaitForExit(100) ? $"Prover exited with code {solver.ExitCode}."
-              : writeFailed ? "Prover closed its input." : "Prover closed its output.");
+              : writeFailed ? "Prover closed its input." : "Prover closed its output.")
+            {
+              SolverErrors = SolverErrorsSoFar()
+            };
           }
           return null;
         }
@@ -261,11 +265,11 @@ namespace Microsoft.Boogie.SMTLib
             } else if (resp.Arguments[0].Name.Contains("last result wasn't unknown")) {
               return null;
             } else {
-              HandleError(resp.Arguments[0].Name);
+              HandleSolverError(resp.Arguments[0].Name);
               return null;
             }
           } else {
-            HandleError(resp.ToString());
+            HandleSolverError(resp.ToString());
             return null;
           }
         } else if (resp.Name == "timeout") {
@@ -334,6 +338,27 @@ namespace Microsoft.Boogie.SMTLib
 
     public override event Action<string> ErrorHandler;
 
+    private void HandleSolverError(string msg)
+    {
+      if (msg.IndexOf("WARNING: ", StringComparison.OrdinalIgnoreCase) < 0)
+      {
+        lock (solverErrors)
+        {
+          solverErrors.Add(msg);
+        }
+      }
+
+      HandleError(msg);
+    }
+
+    private IReadOnlyList<string> SolverErrorsSoFar()
+    {
+      lock (solverErrors)
+      {
+        return solverErrors.ToList();
+      }
+    }
+
     private void HandleError(string msg)
     {
       if (options.Verbosity >= 2)
@@ -389,7 +414,7 @@ namespace Microsoft.Boogie.SMTLib
         Console.WriteLine("[SMT-ERR-{0}] {1}", smtProcessId, e.Data);
       }
 
-      HandleError(e.Data);
+      HandleSolverError(e.Data);
     }
 
     #endregion

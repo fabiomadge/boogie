@@ -916,7 +916,7 @@ namespace VC
           ResourceCount: resourceCount,
           SolverUsed: (Options as SMTLibSolverOptions)?.Solver,
           DeclarationsAfterPruning: PrunedDeclarations
-          );
+          ) { SolverErrors = SolverErrors.ToList() };
         callback.OnVCResult(result);
 
         if (Options.VcsDumpSplits)
@@ -930,6 +930,8 @@ namespace VC
       public List<Counterexample> Counterexamples { get; } = new();
 
       public HashSet<TrackedNodeComponent> CoveredElements { get; } = new();
+
+      public List<string> SolverErrors { get; } = new();
 
       /// <summary>
       /// As a side effect, updates "this.parent.CumulativeAssertionCount".

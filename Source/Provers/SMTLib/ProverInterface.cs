@@ -320,6 +320,11 @@ public class ProverDiedException : UnexpectedProverOutputException
     : base(message)
   {
   }
+
+  /// <summary>
+  /// What the solver reported as errors before it died, such as that it ran out of memory.
+  /// </summary>
+  public IReadOnlyList<string> SolverErrors { get; init; } = Array.Empty<string>();
 }
 
 public class ProverHardTimeoutException : ProverDiedException
