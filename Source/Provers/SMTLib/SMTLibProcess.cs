@@ -5,6 +5,7 @@ using System.Text;
 using System.Diagnostics;
 using System.IO;
 using System.Diagnostics.Contracts;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using SMTLib;
@@ -19,7 +20,9 @@ namespace Microsoft.Boogie.SMTLib
     private TextWriter toProver;
     private readonly int smtProcessId;
     private static int smtProcessIdSeq = 0;
-    private ConsoleCancelEventHandler cancelEvent;
+    private static readonly HashSet<SMTLibProcess> running = new();
+    private static bool stopping;
+    private static PosixSignalRegistration[] killOnSignals;
     private SExprParser sexpParser = new();
 
     public SMTLibProcess(SMTLibOptions libOptions, SMTLibSolverOptions options)
@@ -43,8 +46,11 @@ namespace Microsoft.Boogie.SMTLib
 
       if (libOptions.RunningBoogieFromCommandLine)
       {
-        cancelEvent = ControlCHandler;
-        Console.CancelKeyPress += cancelEvent;
+        lock (running)
+        {
+          killOnSignals ??= new[] { PosixSignal.SIGINT, PosixSignal.SIGQUIT, PosixSignal.SIGTERM }
+            .Select(signal => PosixSignalRegistration.Create(signal, _ => KillRunning())).ToArray();
+        }
       }
 
       if (options.Verbosity >= 1)
@@ -60,7 +66,16 @@ namespace Microsoft.Boogie.SMTLib
         solver.ErrorDataReceived += SolverErrorDataReceived;
         solver.OutputDataReceived += SolverOutputDataReceived;
         solver.Exited += SolverExited;
-        solver.Start();
+        lock (running)
+        {
+          if (stopping)
+          {
+            throw new OperationCanceledException();
+          }
+
+          solver.Start();
+          running.Add(this);
+        }
         toProver = solver.StandardInput;
         solver.BeginErrorReadLine();
         solver.BeginOutputReadLine();
@@ -77,15 +92,9 @@ namespace Microsoft.Boogie.SMTLib
         Console.WriteLine($"[SMT-ERR-{{0}}] Solver exited with code {solver.ExitCode}.");
       }
 
-      DisposeProver();
-    }
-
-    [NoDefaultContract] // important, since we have no idea what state the object might be in when this handler is invoked
-    void ControlCHandler(object o, ConsoleCancelEventArgs a)
-    {
-      if (solver != null)
+      lock (running)
       {
-        var _ = TerminateProver();
+        running.Remove(this);
       }
     }
 
@@ -108,6 +117,41 @@ namespace Microsoft.Boogie.SMTLib
       {
         solverToTerminate.Kill();
         
+      }
+    }
+
+    static SMTLibProcess()
+    {
+      AppDomain.CurrentDomain.ProcessExit += (_, _) => TerminateRunning();
+    }
+
+    private static void TerminateRunning()
+    {
+      try
+      {
+        Task.WaitAll(Stop().Select(process => process.TerminateProver()).ToArray());
+      }
+      catch (AggregateException)
+      {
+      }
+    }
+
+    private static void KillRunning()
+    {
+      foreach (var process in Stop())
+      {
+        process.solver.Kill();
+      }
+    }
+
+    private static List<SMTLibProcess> Stop()
+    {
+      lock (running)
+      {
+        stopping = true;
+        var stopped = running.ToList();
+        running.Clear();
+        return stopped;
       }
     }
 
@@ -302,7 +346,6 @@ namespace Microsoft.Boogie.SMTLib
       }
 
       var _ = TerminateProver();
-      DisposeProver();
     }
 
     public override event Action<string> ErrorHandler;
@@ -324,15 +367,6 @@ namespace Microsoft.Boogie.SMTLib
     }
 
     #region handling input from the prover
-
-    void DisposeProver()
-    {
-      if (cancelEvent != null)
-      {
-        Console.CancelKeyPress -= cancelEvent;
-        cancelEvent = null;
-      }
-    }
 
     void SolverOutputDataReceived(object sender, DataReceivedEventArgs e)
     {
