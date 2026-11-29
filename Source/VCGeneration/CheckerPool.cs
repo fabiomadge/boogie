@@ -11,6 +11,7 @@ namespace VC
   {
     private readonly ConcurrentStack<Checker> availableCheckers = new();
     private readonly SemaphoreSlim checkersSemaphore;
+    private readonly CancellationTokenSource disposal = new();
     private bool disposed;
 
     public VCGenOptions Options { get; }
@@ -23,8 +24,14 @@ namespace VC
 
     public async Task<Checker> FindCheckerFor(Program program, Split? split, CancellationToken cancellationToken)
     {
-      await checkersSemaphore.WaitAsync(cancellationToken);
+      using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, disposal.Token);
       try {
+        await checkersSemaphore.WaitAsync(waiting.Token);
+      } catch (OperationCanceledException) when (disposal.IsCancellationRequested) {
+        throw new ObjectDisposedException(nameof(CheckerPool));
+      }
+      try {
+        ObjectDisposedException.ThrowIf(disposed, this);
         if (!availableCheckers.TryPop(out var checker)) {
           checker ??= CreateNewChecker();
         }
@@ -39,11 +46,6 @@ namespace VC
     private int createdCheckers;
     private Checker CreateNewChecker()
     {
-      if (disposed)
-      {
-        throw new ObjectDisposedException(nameof(CheckerPool));
-      }
-      
       var log = Options.ProverLogFilePath;
       var index = Interlocked.Increment(ref createdCheckers) - 1;
       if (log != null && !log.Contains("@PROC@") && index > 0) {
@@ -58,7 +60,7 @@ namespace VC
       lock(availableCheckers)
       {
         disposed = true;
-        checkersSemaphore.Dispose();
+        disposal.Cancel();
         while (availableCheckers.TryPop(out var checker)) {
           checker.Close();
         }
