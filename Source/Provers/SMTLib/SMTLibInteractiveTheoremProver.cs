@@ -205,10 +205,17 @@ namespace Microsoft.Boogie.SMTLib
       hasReset = true;
     }
 
+    private volatile bool closed;
+
     private async Task RecoverIfProverCrashedAfterReset()
     {
-      if (await Process.GetExceptionIfProverDied() is not null)
+      if (await Process.GetExceptionIfProverDied() is { } died)
       {
+        if (closed)
+        {
+          throw died;
+        }
+
         // We recover the process but don't issue the `(reset)` command that fails.
         SetupProcess();
       }
@@ -920,6 +927,7 @@ namespace Microsoft.Boogie.SMTLib
 
     public override void Close()
     {
+      closed = true;
       base.Close();
       Process?.Close();
       Process = null;
