@@ -164,8 +164,11 @@ namespace VC
       var timeout = KeepGoing && split.LastChance ? options.VcsFinalAssertTimeout :
         KeepGoing ? options.VcsKeepGoingTimeout :
         run.Implementation.GetTimeLimit(options);
-      var beginCheckTask = split.BeginCheck(run.OutputWriter, checker, callback, mvInfo, timeout,
-        Implementation.GetResourceLimit(options), cancellationToken);
+      // BeginCheck may send the VC before it first yields, so it runs as its own task for the time limit and
+      // cancellation to cover the send.
+      var beginCheckTask = Task.Factory.StartNew(() => split.BeginCheck(run.OutputWriter, checker, callback, mvInfo,
+        timeout, Implementation.GetResourceLimit(options), cancellationToken), cancellationToken,
+        TaskCreationOptions.None, TaskScheduler.Current).Unwrap();
       if (timeout != 0)
       {
         beginCheckTask = beginCheckTask.WaitAsync(TimeSpan.FromSeconds(timeout), cancellationToken);
