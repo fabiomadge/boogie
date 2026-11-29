@@ -303,7 +303,40 @@ namespace Microsoft.Boogie.SMTLib
       DisposeProver();
     }
 
-    public override event Action<string> ErrorHandler;
+    private Action<string> errorHandler;
+
+    /// <summary>
+    /// Holds what the solver said before anyone subscribed, and hands it over on subscription. The error reader
+    /// starts with the solver, which is before the prover attaches its handler, and a solver that complains at
+    /// once -- about one of its own options, say -- would otherwise go unheard, leaving its check trusted.
+    /// </summary>
+    private readonly List<string> errorsBeforeHandler = new();
+
+    public override event Action<string> ErrorHandler
+    {
+      add
+      {
+        List<string> said;
+        lock (errorsBeforeHandler)
+        {
+          errorHandler += value;
+          said = new List<string>(errorsBeforeHandler);
+          errorsBeforeHandler.Clear();
+        }
+
+        foreach (var msg in said)
+        {
+          value(msg);
+        }
+      }
+      remove
+      {
+        lock (errorsBeforeHandler)
+        {
+          errorHandler -= value;
+        }
+      }
+    }
 
     private void HandleError(string msg)
     {
@@ -312,7 +345,18 @@ namespace Microsoft.Boogie.SMTLib
         Console.WriteLine("[SMT-ERR-{0}] Handling error: {1}", smtProcessId, msg);
       }
 
-      ErrorHandler?.Invoke(msg);
+      Action<string> handler;
+      lock (errorsBeforeHandler)
+      {
+        handler = errorHandler;
+        if (handler == null)
+        {
+          errorsBeforeHandler.Add(msg);
+          return;
+        }
+      }
+
+      handler(msg);
     }
 
     public override void AddErrorHandler(Action<string> handler)
