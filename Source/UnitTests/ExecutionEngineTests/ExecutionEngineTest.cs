@@ -354,17 +354,55 @@ Boogie program verifier finished with 0 verified, 1 error
     };
     var engine = ExecutionEngine.CreateWithoutSharedCache(options);
 
-    var directory = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
-    Directory.CreateDirectory(directory);
-    foreach (var snapshot in new[] { "first.v0.bpl", "first.v1.bpl", "second.v0.bpl" }) {
-      await File.WriteAllTextAsync(Path.Combine(directory, snapshot), "procedure Foo(x: int) { assert true; }");
-    }
-    var files = new List<string> { Path.Combine(directory, "first.bpl"), Path.Combine(directory, "second.bpl") };
-
     var writer = new StringWriter();
-    var success = await engine.ProcessFiles(writer, files, cancellationToken: cancellationSource.Token);
+    var success = await engine.ProcessFiles(writer, await WriteFirstAndSecond(), cancellationToken: cancellationSource.Token);
     Assert.IsFalse(success);
     Assert.AreEqual("Cancelled: verification did not finish." + Environment.NewLine, writer.ToString());
+  }
+
+  [Test]
+  public async Task ProcessFilesCancelledBeforeTheFirstFileSaysSo() {
+    var options = CommandLineOptions.FromArguments(TextWriter.Null, "-verifySeparately");
+    var engine = ExecutionEngine.CreateWithoutSharedCache(options);
+
+    var writer = new StringWriter();
+    var success = await engine.ProcessFiles(writer, await WriteFirstAndSecond(), cancellationToken: new CancellationToken(true));
+    Assert.IsFalse(success);
+    Assert.AreEqual("Cancelled: verification did not finish." + Environment.NewLine, writer.ToString());
+  }
+
+  [Test]
+  public async Task ProcessFilesCancelledAfterTheFirstFileSaysSo() {
+    var printer = new CancelAfterTrailerPrinter();
+    var options = CommandLineOptions.FromArguments(TextWriter.Null, printer, "-verifySeparately");
+    options.CreateSolver = (_, _) => new UnsatSolver();
+    var engine = ExecutionEngine.CreateWithoutSharedCache(options);
+
+    var writer = new StringWriter();
+    var success = await engine.ProcessFiles(writer, await WriteFirstAndSecond(), cancellationToken: printer.Cancellation.Token);
+    Assert.IsFalse(success);
+    Assert.AreEqual(@"
+Boogie program verifier finished with 1 verified, 0 errors
+Cancelled: verification did not finish.
+".ReplaceLineEndings(), writer.ToString());
+  }
+
+  private static async Task<List<string>> WriteFirstAndSecond() {
+    var directory = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+    Directory.CreateDirectory(directory);
+    foreach (var file in new[] { "first.bpl", "first.v0.bpl", "first.v1.bpl", "second.bpl", "second.v0.bpl" }) {
+      await File.WriteAllTextAsync(Path.Combine(directory, file), "procedure Foo(x: int) { assert true; }");
+    }
+    return new List<string> { Path.Combine(directory, "first.bpl"), Path.Combine(directory, "second.bpl") };
+  }
+
+  private class CancelAfterTrailerPrinter : ConsolePrinter {
+    public CancellationTokenSource Cancellation { get; } = new();
+
+    public override void WriteTrailer(TextWriter textWriter, PipelineStatistics stats) {
+      base.WriteTrailer(textWriter, stats);
+      Cancellation.Cancel();
+    }
   }
 
   [Test]

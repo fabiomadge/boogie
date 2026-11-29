@@ -89,32 +89,38 @@ namespace Microsoft.Boogie
       Contract.Requires(Cce.NonNullElements(fileNames));
 
       if (Options.VerifySeparately && 1 < fileNames.Count) {
-        var success = true;
-        foreach (var fileName in fileNames) {
-          if (cancellationToken.IsCancellationRequested) {
-            return false;
-          }
-          success &= await ProcessFiles(output, new List<string> { fileName }, lookForSnapshots, fileName, cancellationToken: cancellationToken);
-        }
-        return success;
+        return await ProcessInTurn(output, fileNames, fileName =>
+          ProcessFiles(output, new List<string> { fileName }, lookForSnapshots, fileName, cancellationToken: cancellationToken),
+          cancellationToken);
       }
 
       if (0 <= Options.VerifySnapshots && lookForSnapshots) {
-        var snapshotsByVersion = LookForSnapshots(fileNames);
-        var success = true;
-        foreach (var snapshots in snapshotsByVersion) {
-          if (cancellationToken.IsCancellationRequested) {
-            return false;
-          }
+        return await ProcessInTurn(output, LookForSnapshots(fileNames), async snapshots => {
           // BUG: Reusing checkers during snapshots doesn't work, even though it should. We create a new engine (and thus checker pool) to workaround this.
           using var engine = new ExecutionEngine(Options, Cache,
             CustomStackSizePoolTaskScheduler.Create(StackSize, Options.VcsCores), true);
-          success &= await engine.ProcessFiles(output, new List<string>(snapshots), false, programId, cancellationToken: cancellationToken);
-        }
-        return success;
+          return await engine.ProcessFiles(output, new List<string>(snapshots), false, programId, cancellationToken: cancellationToken);
+        }, cancellationToken);
       }
 
       return await ProcessProgramFiles(output, fileNames, programId, cancellationToken);
+    }
+
+    private async Task<bool> ProcessInTurn<T>(TextWriter output, IEnumerable<T> items, Func<T, Task<bool>> process,
+      CancellationToken cancellationToken) {
+      var success = true;
+      var previousSucceeded = true;
+      foreach (var item in items) {
+        if (cancellationToken.IsCancellationRequested) {
+          if (previousSucceeded) {
+            WriteCancelled(output);
+          }
+          return false;
+        }
+        previousSucceeded = await process(item);
+        success &= previousSucceeded;
+      }
+      return success;
     }
 
     private Task<bool> ProcessProgramFiles(TextWriter output, IList<string> fileNames, string programId,
@@ -203,12 +209,16 @@ namespace Microsoft.Boogie
         case PipelineOutcome.FatalError:
           return false;
         case PipelineOutcome.Cancelled:
-          Options.Printer.ErrorWriteLine(output, "Cancelled: verification did not finish.");
+          WriteCancelled(output);
           return false;
         default:
           Debug.Assert(false, "Unreachable code");
           return false;
       }
+    }
+
+    private void WriteCancelled(TextWriter output) {
+      Options.Printer.ErrorWriteLine(output, "Cancelled: verification did not finish.");
     }
 
     public static IList<IList<string>> LookForSnapshots(IList<string> fileNames)
