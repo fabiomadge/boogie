@@ -608,12 +608,7 @@ namespace Microsoft.Boogie
 
       if (Options.ContractInfer)
       {
-        try {
-          return await RunHoudini(program, stats, er, cancellationToken);
-        } catch (ProverException e) {
-          Options.Printer.ErrorWriteLine(output, "Fatal Error: ProverException: {0}", e.Message);
-          return PipelineOutcome.FatalError;
-        }
+        return await RunHoudini(program, stats, er, cancellationToken);
       }
       var stablePrioritizedImpls = GetPrioritizedImplementations(program);
 
@@ -1079,16 +1074,22 @@ namespace Microsoft.Boogie
     {
       Contract.Requires(stats != null);
       
-      if (Options.StagedHoudini != null)
-      {
-        return await RunStagedHoudini(program, stats, er);
-      }
-
       var houdiniStats = new Houdini.HoudiniSession.HoudiniStatistics();
       var outputWriter = Options.OutputWriter;
-      var houdini = new Houdini.Houdini(outputWriter, Options, program, houdiniStats);
-      var outcome = await houdini.PerformHoudiniInference();
-      houdini.Close();
+      Houdini.HoudiniOutcome outcome;
+      try {
+        if (Options.StagedHoudini != null)
+        {
+          return await RunStagedHoudini(program, stats, er);
+        }
+
+        var houdini = new Houdini.Houdini(outputWriter, Options, program, houdiniStats);
+        outcome = await houdini.PerformHoudiniInference();
+        houdini.Close();
+      } catch (ProverException e) {
+        Options.Printer.ErrorWriteLine(outputWriter, "Fatal Error: ProverException: {0}", e.Message);
+        return PipelineOutcome.FatalError;
+      }
 
       if (Options.PrintAssignment)
       {
