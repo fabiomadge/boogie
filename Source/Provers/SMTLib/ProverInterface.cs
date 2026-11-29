@@ -314,7 +314,7 @@ public class UnexpectedProverOutputException : ProverException
   }
 }
 
-public class ProverDiedException : UnexpectedProverOutputException
+public class ProverDiedException : ProverException
 {
   public ProverDiedException()
     : base("Prover died with no further output, perhaps it ran out of memory or was killed.")
