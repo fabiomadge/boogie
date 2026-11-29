@@ -28,20 +28,38 @@ public class SExprParser
     sexpLines.Writer.TryWrite(null);
   }
 
+  // D4 prototype: the solver's error lines share the channel and are handled by whoever reads.
+  public event Action<string> ErrorLine;
+
+  public void AddErrorLine(string line)
+  {
+    sexpLines.Writer.TryWrite('\u0001' + line);
+  }
+
   async Task<string> ReadLine()
   {
-    if (EndOfInput)
+    while (true)
     {
-      return null;
-    }
+      if (EndOfInput)
+      {
+        return null;
+      }
 
-    var line = await sexpLines.Reader.ReadAsync();
-    if (line == null)
-    {
-      EndOfInput = true;
-    }
+      var line = await sexpLines.Reader.ReadAsync();
+      if (line == null)
+      {
+        EndOfInput = true;
+        return null;
+      }
 
-    return line;
+      if (line.Length > 0 && line[0] == '\u0001')
+      {
+        ErrorLine?.Invoke(line.Substring(1));
+        continue;
+      }
+
+      return line;
+    }
   }
   
   async Task<char> SkipWs()
