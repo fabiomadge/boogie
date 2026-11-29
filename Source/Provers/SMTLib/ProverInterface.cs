@@ -304,7 +304,7 @@ public abstract class ProverInterface
     throw new NotImplementedException();
   }
 
-  public abstract Task GoBackToIdle();
+  public abstract Task GoBackToIdle(CancellationToken cancellationToken);
 }
 public class UnexpectedProverOutputException : ProverException
 {
