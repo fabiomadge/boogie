@@ -253,6 +253,25 @@ namespace Microsoft.Boogie.Houdini
 
     public HoudiniOptions Options => houdini.Options;
 
+    private async Task<SolverOutcome> CheckWithinTimeLimit(ProverInterface proverInterface, VCExpr vc,
+      ProverInterface.ErrorHandler handler, int errorLimit)
+    {
+      using var deadline = new CancellationTokenSource();
+      if (Options.TimeLimit > 0)
+      {
+        deadline.CancelAfter(TimeSpan.FromSeconds(Options.TimeLimit));
+      }
+
+      try
+      {
+        return await proverInterface.Check(Description, vc, handler, errorLimit, deadline.Token);
+      }
+      catch (OperationCanceledException)
+      {
+        return SolverOutcome.TimeOut;
+      }
+    }
+
     public async Task<(SolverOutcome, List<Counterexample> errors)> Verify(
       ProverInterface proverInterface,
       Dictionary<Variable, bool> assignment,
@@ -268,7 +287,9 @@ namespace Microsoft.Boogie.Houdini
       DateTime now = DateTime.UtcNow;
 
       VCExpr vc = proverInterface.VCExprGen.Implies(BuildAxiom(proverInterface, assignment), conjecture);
-      var proverOutcome = await proverInterface.Check(Description, vc, handler, errorLimit, CancellationToken.None);
+      // Houdini drives this prover itself, with no Checker to bound the check or to discard it afterwards, so the
+      // limit is applied here. The prover replaces the solver it abandoned, which the rest of the run reuses.
+      var proverOutcome = await CheckWithinTimeLimit(proverInterface, vc, handler, errorLimit);
 
       double queryTime = (DateTime.UtcNow - now).TotalSeconds;
       stats.proverTime += queryTime;
