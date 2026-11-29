@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -19,6 +20,7 @@ namespace Microsoft.Boogie.SMTLib
     private TextWriter toProver;
     private readonly int smtProcessId;
     private static int smtProcessIdSeq = 0;
+    private static readonly ConcurrentDictionary<SMTLibProcess, byte> running = new();
     private ConsoleCancelEventHandler cancelEvent;
     private SExprParser sexpParser = new();
 
@@ -61,6 +63,7 @@ namespace Microsoft.Boogie.SMTLib
         solver.OutputDataReceived += SolverOutputDataReceived;
         solver.Exited += SolverExited;
         solver.Start();
+        running.TryAdd(this, 0);
         toProver = solver.StandardInput;
         solver.BeginErrorReadLine();
         solver.BeginOutputReadLine();
@@ -77,16 +80,14 @@ namespace Microsoft.Boogie.SMTLib
         Console.WriteLine($"[SMT-ERR-{{0}}] Solver exited with code {solver.ExitCode}.");
       }
 
+      running.TryRemove(this, out _);
       DisposeProver();
     }
 
     [NoDefaultContract] // important, since we have no idea what state the object might be in when this handler is invoked
     void ControlCHandler(object o, ConsoleCancelEventArgs a)
     {
-      if (solver != null)
-      {
-        var _ = TerminateProver();
-      }
+      TerminateRunning();
     }
 
     private void IndicateEndOfInput()
@@ -108,6 +109,22 @@ namespace Microsoft.Boogie.SMTLib
       {
         solverToTerminate.Kill();
         
+      }
+    }
+
+    static SMTLibProcess()
+    {
+      AppDomain.CurrentDomain.ProcessExit += (_, _) => TerminateRunning();
+    }
+
+    private static void TerminateRunning()
+    {
+      try
+      {
+        Task.WaitAll(running.Keys.Select(process => process.TerminateProver()).ToArray());
+      }
+      catch (AggregateException)
+      {
       }
     }
 

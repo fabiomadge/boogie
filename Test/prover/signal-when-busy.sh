@@ -1,0 +1,35 @@
+#!/bin/bash
+# Usage: signal-when-busy.sh <signal> <pid file> <command...>
+# Sends the signal to the command once busy-solver.sh works on a check, and fails unless the signal ends the command
+# and the solver does not outlive it.
+signal=$1
+export SOLVER_PID_FILE=$2
+shift 2
+rm -f "$SOLVER_PID_FILE"
+# lit ignores SIGINT, and a command would inherit that.
+perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV or die' "$@" > /dev/null &
+command=$!
+for _ in $(seq 300); do
+  [ -s "$SOLVER_PID_FILE" ] && break
+  sleep 0.1
+done
+if ! solver=$(cat "$SOLVER_PID_FILE" 2> /dev/null); then
+  kill "$command"
+  echo "The solver never started a check."
+  exit 1
+fi
+kill -"$signal" "$command"
+wait "$command"
+status=$?
+if [ "$status" -ne $((128 + $(kill -l "$signal"))) ]; then
+  kill "$solver"
+  echo "The command exited with $status instead of ending on SIG$signal."
+  exit 1
+fi
+for _ in $(seq 20); do
+  kill -0 "$solver" 2> /dev/null || exit 0
+  sleep 0.1
+done
+kill "$solver"
+echo "The solver outlived the command."
+exit 1
