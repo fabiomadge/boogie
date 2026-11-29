@@ -1496,7 +1496,15 @@ namespace Microsoft.Boogie.Houdini
     private async Task<(SolverOutcome, List<Counterexample> errors)> TryCatchVerify(HoudiniSession session, int stage, IReadOnlyList<int> completedStages)
     {
       try {
-        return await session.Verify(proverInterface, GetAssignmentWithStages(stage, completedStages), GetErrorLimit());
+        try {
+          return await session.Verify(proverInterface, GetAssignmentWithStages(stage, completedStages), GetErrorLimit());
+        }
+        catch (ProverDiedException)
+        {
+          // PROTOTYPE D: a new solver gets one more try at the check; a second death ends Houdini.
+          await proverInterface.Reset(proverInterface.VCExprGen);
+          return await session.Verify(proverInterface, GetAssignmentWithStages(stage, completedStages), GetErrorLimit());
+        }
       }
       // A dead solver would fail every later check too.
       catch (UnexpectedProverOutputException upo) when (upo is not ProverDiedException)

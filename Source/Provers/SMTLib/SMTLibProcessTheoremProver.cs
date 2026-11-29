@@ -1161,7 +1161,8 @@ namespace Microsoft.Boogie.SMTLib
       string decl = "(define-fun " + printedName + " (" + argTypes + ") " +
                     DeclCollector.TypeToStringReg(f.OutParams[0].TypedIdent.Type) + " " + VCExpr2String(vc, 1) + ")";
       AssertAxioms();
-      SendThisVC(decl);
+      // PROTOTYPE: a restarted solver gets the macros with the rest of common.
+      SendCommon(decl);
     }
 
     public override void AssertAxioms()
