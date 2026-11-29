@@ -68,6 +68,7 @@ namespace Microsoft.Boogie.SMTLib
     {
       var baseline = queryAxioms == null ? null : SaveAndResetBackground();
       currentErrorHandler = handler;
+      using var deadline = CheckDeadline(cancellationToken);
       try
       {
         if (options.SeparateLogFiles)
@@ -114,7 +115,7 @@ namespace Microsoft.Boogie.SMTLib
 
         if (Process != null)
         {
-          await Process.PingPong(cancellationToken); // flush any errors
+          await Process.PingPong(deadline.Token); // flush any errors
           Process.NewProblem(descriptiveName);
         }
 
@@ -125,10 +126,21 @@ namespace Microsoft.Boogie.SMTLib
           hasReset = false;
         }
 
-        var result = await CheckSat(cancellationToken, errorLimit);
+        var result = await CheckSat(deadline.Token, errorLimit);
         SendThisVC("(pop 1)");
 
         return result;
+      }
+      // The limit ran out while waiting for the solver. Its answer to the request we abandoned is still coming,
+      // so this solver cannot be reused: the next request on it would read that answer instead.
+      catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+      {
+        processNeedsRestart = false;
+        SetupProcess();
+        Process.Send(common.ToString());
+        currentErrorHandler.OnResourceExceeded("solver timeout");
+        resourceCount = -1;
+        return SolverOutcome.TimeOut;
       }
       finally
       {

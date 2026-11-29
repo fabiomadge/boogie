@@ -7,6 +7,7 @@ using System.Diagnostics.Contracts;
 using Microsoft.Boogie.VCExprAST;
 using Microsoft.Boogie.TypeErasure;
 using System.Text;
+using System.Threading;
 
 namespace Microsoft.Boogie.SMTLib
 {
@@ -1167,6 +1168,21 @@ namespace Microsoft.Boogie.SMTLib
     public override void AssertAxioms()
     {
       FlushAxioms();
+    }
+
+    /// <summary>
+    /// How long to wait for the solver, which is how long it was asked to spend: options.TimeLimit is the number
+    /// SendVCOptions gives it. So this adds no limit of its own, it only stops the wait outliving the work.
+    /// </summary>
+    protected CancellationTokenSource CheckDeadline(CancellationToken cancellationToken)
+    {
+      var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+      if (options.TimeLimit > 0)
+      {
+        deadline.CancelAfter(TimeSpan.FromMilliseconds(options.TimeLimit));
+      }
+
+      return deadline;
     }
 
     public override void SetTimeout(uint ms)
