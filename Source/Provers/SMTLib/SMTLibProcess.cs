@@ -287,6 +287,10 @@ namespace Microsoft.Boogie.SMTLib
 
     public override void Close()
     {
+      lock (errorsBeforeHandler)
+      {
+        errorHandler = null;
+      }
       try
       {
         TotalUserTime += solver.UserProcessorTime;
