@@ -130,6 +130,15 @@ namespace Microsoft.Boogie.SMTLib
 
         return result;
       }
+      // Whoever stopped waiting decides what that means; this only makes sure the solver left behind is not
+      // reused, because the answer to the request it abandoned is still coming.
+      catch (OperationCanceledException)
+      {
+        processNeedsRestart = false;
+        SetupProcess();
+        Process.Send(common.ToString());
+        throw;
+      }
       finally
       {
         currentErrorHandler = null;

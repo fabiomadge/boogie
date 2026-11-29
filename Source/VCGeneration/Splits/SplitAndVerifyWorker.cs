@@ -124,11 +124,33 @@ namespace VC
       try
       {
         cancellationToken.ThrowIfCancellationRequested();
+        var timeout = TimeoutFor(split);
         await StartCheck(iteration, split, checker, cancellationToken);
-        await checker.ProverTask;
+        var proverTask = checker.ProverTask;
+        if (timeout != 0)
+        {
+          proverTask = proverTask.WaitAsync(TimeSpan.FromSeconds(timeout), cancellationToken);
+        }
+
+        await proverTask;
         proverFailed = ProcessResult(iteration, split, checker);
         TotalProverElapsedTime += checker.ProverRunTime;
         await checker.GoBackToIdle();
+      }
+      // The limit ran out while the solver had the problem. WaitAsync tells this apart from the run being
+      // cancelled by throwing TimeoutException rather than OperationCanceledException, so no linked source is
+      // needed. The outcome cannot come from ProcessResult, because ReadOutcome needs output this check never
+      // produced; the checker is closed by the catch below, which is what #1194 asks for.
+      catch (TimeoutException)
+      {
+        lock (this)
+        {
+          vcOutcome = MergeOutcomes(vcOutcome, SolverOutcome.TimeOut);
+        }
+
+        checker.Close();
+        checker.Pool.CheckerDied();
+        proverFailed = true;
       }
       catch
       {
@@ -161,9 +183,7 @@ namespace VC
       callback.OnProgress?.Invoke("VCprove", split.SplitIndex, total,
         provenCost / (remainingCost + provenCost));
 
-      var timeout = KeepGoing && split.LastChance ? options.VcsFinalAssertTimeout :
-        KeepGoing ? options.VcsKeepGoingTimeout :
-        run.Implementation.GetTimeLimit(options);
+      var timeout = TimeoutFor(split);
       var beginCheckTask = split.BeginCheck(run.OutputWriter, checker, callback, mvInfo, timeout,
         Implementation.GetResourceLimit(options), cancellationToken);
       if (timeout != 0)
@@ -172,6 +192,11 @@ namespace VC
       }
       await beginCheckTask;
     }
+
+    private uint TimeoutFor(Split split) =>
+      KeepGoing && split.LastChance ? options.VcsFinalAssertTimeout :
+      KeepGoing ? options.VcsKeepGoingTimeout :
+      run.Implementation.GetTimeLimit(options);
 
     private Implementation Implementation => run.Implementation;
 
