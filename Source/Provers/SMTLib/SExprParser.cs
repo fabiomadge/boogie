@@ -28,6 +28,11 @@ public class SExprParser
     sexpLines.Writer.TryWrite(null);
   }
 
+  public void Fail(Exception exception)
+  {
+    sexpLines.Writer.TryComplete(exception);
+  }
+
   async Task<string> ReadLine()
   {
     if (EndOfInput)
@@ -35,7 +40,16 @@ public class SExprParser
       return null;
     }
 
-    var line = await sexpLines.Reader.ReadAsync();
+    string line;
+    try
+    {
+      line = await sexpLines.Reader.ReadAsync();
+    }
+    catch (ChannelClosedException e) when (e.InnerException != null)
+    {
+      System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(e.InnerException);
+      throw;
+    }
     if (line == null)
     {
       EndOfInput = true;

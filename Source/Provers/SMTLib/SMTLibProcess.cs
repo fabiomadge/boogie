@@ -342,6 +342,7 @@ namespace Microsoft.Boogie.SMTLib
     {
       new Thread(() =>
       {
+        var handling = true;
         while (true)
         {
           string line;
@@ -359,7 +360,20 @@ namespace Microsoft.Boogie.SMTLib
             break;
           }
 
-          handleLine(line);
+          if (!handling)
+          {
+            continue;
+          }
+
+          try
+          {
+            handleLine(line);
+          }
+          catch (Exception e)
+          {
+            handling = false;
+            sexpParser.Fail(e);
+          }
         }
 
         handleEnd?.Invoke();
