@@ -344,6 +344,9 @@ namespace Microsoft.Boogie
       outputExn = null;
       this.handler = handler;
 
+      // Return the task before talking to the solver: the caller's time limit and cancellation only apply once it has
+      // the task, and nothing below is sure to yield before the VC is sent.
+      await Task.Yield();
       await thmProver.Reset(gen, queryAxioms);
       SetTimeout(timeout);
       SetRlimit(rlimit);
