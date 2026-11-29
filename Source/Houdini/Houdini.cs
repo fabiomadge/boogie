@@ -881,9 +881,16 @@ namespace Microsoft.Boogie.Houdini
         }
       }
 
-      houdiniOutcome.implementationOutcomes.Add(implName, new VCGenOutcome(outcome, nonCandidateErrors));
+      var vcGenOutcome = new VCGenOutcome(outcome, nonCandidateErrors);
+      if (solverDied)
+      {
+        vcGenOutcome.VcOutcome = VcOutcome.SolverException;
+      }
+      houdiniOutcome.implementationOutcomes.Add(implName, vcGenOutcome);
       return nonCandidateErrors.Count > 0;
     }
+
+    private bool solverDied;
 
     protected async Task FlushWorkList(int stage, IReadOnlyList<int> completedStages)
     {
@@ -1495,11 +1502,18 @@ namespace Microsoft.Boogie.Houdini
 
     private async Task<(SolverOutcome, List<Counterexample> errors)> TryCatchVerify(HoudiniSession session, int stage, IReadOnlyList<int> completedStages)
     {
+      solverDied = false;
       try {
         return await session.Verify(proverInterface, GetAssignmentWithStages(stage, completedStages), GetErrorLimit());
       }
-      // A dead solver would fail every later check too.
-      catch (UnexpectedProverOutputException upo) when (upo is not ProverDiedException)
+      catch (ProverDiedException)
+      {
+        // PROTOTYPE C: undecided like a timeout, reported as a solver exception; the next check gets a new solver.
+        solverDied = true;
+        await proverInterface.Reset(proverInterface.VCExprGen);
+        return (SolverOutcome.Undetermined, null);
+      }
+      catch (UnexpectedProverOutputException upo)
       {
         Contract.Assume(upo != null);
         return (SolverOutcome.Undetermined, null);
