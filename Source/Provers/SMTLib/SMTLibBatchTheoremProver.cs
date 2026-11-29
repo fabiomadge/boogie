@@ -311,7 +311,7 @@ namespace Microsoft.Boogie.SMTLib
     }
 
     public override Task<(SolverOutcome, List<int>)> CheckAssumptions(List<VCExpr> hardAssumptions, List<VCExpr> softAssumptions,
-      ErrorHandler handler, CancellationToken cancellationToken)
+      ErrorHandler handler, int errorLimit, CancellationToken cancellationToken)
     {
       throw new NotSupportedException("Batch mode solver interface does not support checking assumptions.");
     }

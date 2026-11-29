@@ -795,7 +795,7 @@ namespace Microsoft.Boogie.SMTLib
     }
 
     public override async Task<(SolverOutcome, List<int>)> CheckAssumptions(List<VCExpr> hardAssumptions, List<VCExpr> softAssumptions,
-      ErrorHandler handler, CancellationToken cancellationToken)
+      ErrorHandler handler, int errorLimit, CancellationToken cancellationToken)
     {
       currentErrorHandler = handler;
       try
@@ -840,7 +840,7 @@ namespace Microsoft.Boogie.SMTLib
           }
 
           PrepareCommon();
-          outcome = await CheckSat(cancellationToken, libOptions.ErrorLimit);
+          outcome = await CheckSat(cancellationToken, errorLimit);
           if (outcome != SolverOutcome.Valid)
           {
             break;

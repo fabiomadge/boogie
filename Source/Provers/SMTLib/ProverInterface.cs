@@ -251,7 +251,7 @@ public abstract class ProverInterface
   }
 
   public virtual Task<(SolverOutcome, List<int>)> CheckAssumptions(List<VCExpr> hardAssumptions, List<VCExpr> softAssumptions,
-    ErrorHandler handler, CancellationToken cancellationToken)
+    ErrorHandler handler, int errorLimit, CancellationToken cancellationToken)
   {
     throw new NotImplementedException();
   }
