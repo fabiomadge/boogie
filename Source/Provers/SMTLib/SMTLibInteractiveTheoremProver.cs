@@ -81,6 +81,7 @@ namespace Microsoft.Boogie.SMTLib
           await currentLogFile.WriteAsync(common.ToString());
         }
 
+        Process?.HandlePendingErrors();
         if (HadErrors)
         {
           HadErrors = false;

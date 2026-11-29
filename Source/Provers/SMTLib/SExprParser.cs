@@ -36,6 +36,15 @@ public class SExprParser
     sexpLines.Writer.TryWrite('\u0001' + line);
   }
 
+  public void HandleErrorLines()
+  {
+    while (sexpLines.Reader.TryPeek(out var line) && line is { Length: > 0 } && line[0] == '\u0001'
+           && sexpLines.Reader.TryRead(out line))
+    {
+      ErrorLine?.Invoke(line.Substring(1));
+    }
+  }
+
   async Task<string> ReadLine()
   {
     while (true)

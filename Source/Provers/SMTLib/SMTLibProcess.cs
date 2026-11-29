@@ -366,6 +366,11 @@ namespace Microsoft.Boogie.SMTLib
       sexpParser.ErrorHandler += HandleError;
     }
 
+    public override void HandlePendingErrors()
+    {
+      sexpParser.HandleErrorLines();
+    }
+
     #region handling input from the prover
 
     void DisposeProver()

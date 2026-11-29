@@ -147,6 +147,7 @@ namespace Microsoft.Boogie.SMTLib
         requests.Add($"(get-unsat-core)");
       }
 
+      Process?.HandlePendingErrors();
       if (Process == null || HadErrors) {
         return SolverOutcome.Undetermined;
       }
