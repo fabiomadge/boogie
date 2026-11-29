@@ -503,6 +503,12 @@ namespace Microsoft.Boogie.Houdini
         proverInterface.Assert(exprTranslator.LookupVariable(v), false);
       }
 
+      // As in BuildAxiom, so that this is the query Verify found valid
+      foreach (var constant in explainConstantsNegative.Concat(explainConstantsPositive))
+      {
+        proverInterface.Assert(exprTranslator.LookupVariable(constant), true);
+      }
+
       List<Variable> assumptionVars = new List<Variable>();
       List<VCExpr> assumptionExprs = new List<VCExpr>();
       foreach (var v in assignment.Keys)
