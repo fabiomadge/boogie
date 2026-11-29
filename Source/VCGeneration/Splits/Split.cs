@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -888,7 +889,16 @@ namespace VC
       public VerificationRunResult ReadOutcome(int iteration, Checker checker, VerifierCallback callback)
       {
         Contract.EnsuresOnThrow<UnexpectedProverOutputException>(true);
-        SolverOutcome outcome = Cce.NonNull(checker).ReadOutcome();
+        SolverOutcome outcome;
+        try
+        {
+          outcome = Cce.NonNull(checker).ReadOutcome();
+        }
+        catch (UnexpectedProverOutputException e)
+        {
+          e.SolverErrors = SolverErrors.ToList();
+          throw;
+        }
 
         if (Options.Trace && SplitIndex >= 0)
         {
@@ -916,7 +926,7 @@ namespace VC
           ResourceCount: resourceCount,
           SolverUsed: (Options as SMTLibSolverOptions)?.Solver,
           DeclarationsAfterPruning: PrunedDeclarations
-          );
+          ) { SolverErrors = SolverErrors.ToList() };
         callback.OnVCResult(result);
 
         if (Options.VcsDumpSplits)
@@ -930,6 +940,8 @@ namespace VC
       public List<Counterexample> Counterexamples { get; } = new();
 
       public HashSet<TrackedNodeComponent> CoveredElements { get; } = new();
+
+      public ConcurrentQueue<string> SolverErrors { get; } = new();
 
       /// <summary>
       /// As a side effect, updates "this.parent.CumulativeAssertionCount".

@@ -504,6 +504,11 @@ namespace VC
         split.CoveredElements.Add(elt);
       }
 
+      public override void OnProverError(string message)
+      {
+        split.SolverErrors.Enqueue(message);
+      }
+
       public ErrorReporter(VCGenOptions options,
         ControlFlowIdMap<Absy> absyIds,
         IList<Block> blocks,

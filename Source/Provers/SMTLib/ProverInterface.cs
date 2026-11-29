@@ -312,6 +312,11 @@ public class UnexpectedProverOutputException : ProverException
     : base(s)
   {
   }
+
+  /// <summary>
+  /// What the solver reported as errors during the check that failed, such as that it ran out of memory.
+  /// </summary>
+  public IReadOnlyList<string> SolverErrors { get; set; } = Array.Empty<string>();
 }
 
 public class ProverDiedException : UnexpectedProverOutputException

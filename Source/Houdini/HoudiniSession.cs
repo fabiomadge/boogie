@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics.Contracts;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using Microsoft.Boogie.VCExprAST;
@@ -128,6 +129,7 @@ namespace Microsoft.Boogie.Houdini
     public HoudiniStatistics stats;
     public List<Counterexample> Counterexamples { get; } = new();
     public HashSet<TrackedNodeComponent> CoveredElements { get; } = new();
+    public ConcurrentQueue<string> SolverErrors { get; } = new();
     private VCExpr conjecture;
     private ProverInterface.ErrorHandler handler;
     VerificationResultCollector collector;
