@@ -912,18 +912,7 @@ namespace Microsoft.Boogie.SMTLib
 
     protected void SetupProcess()
     {
-      Process?.Close();
-      Process = libOptions.CreateSolver(libOptions, options);
-
-      Process.ErrorHandler += HandleProverError;
-    }
-
-    public override void Close()
-    {
-      base.Close();
-      Process?.Close();
-      Process = null;
-      CloseLogFile();
+      StartProcess().ErrorHandler += HandleProverError;
     }
   }
 }

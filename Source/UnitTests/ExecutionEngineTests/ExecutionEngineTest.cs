@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Boogie;
 using Microsoft.Boogie.SMTLib;
+using Microsoft.Boogie.VCExprAST;
 using NUnit.Framework;
 using VC;
 
@@ -506,6 +507,79 @@ procedure Foo(x: int) {
   }
 
   [Test]
+  public async Task BatchCheckTimedOutWhileQueuedStartsNoSolver() {
+    var options = CommandLineOptions.FromArguments(TextWriter.Null, "/proverOpt:BATCH_MODE=true");
+    options.TimeLimit = 1;
+    var started = 0;
+    options.CreateSolver = (_, _) => {
+      Interlocked.Increment(ref started);
+      return new UnsatSolver();
+    };
+    var engine = new ExecutionEngine(options, new VerificationResultCache(),
+      CustomStackSizePoolTaskScheduler.Create(ExecutionEngine.StackSize, 1), true);
+    Assert.AreEqual(0, Parser.Parse("procedure Foo(x: int) {\n  assert true;\n}", "fakeFilename1", out var program));
+    var task = (await engine.GetVerificationTasks(program))[0];
+    // The engine's only thread is busy until the check's time limit has passed.
+    var busy = new SemaphoreSlim(0);
+    _ = engine.LargeThreadTaskFactory.StartNew(() => busy.Wait());
+    try {
+      await task.TryRun()!.ToTask();
+    } catch (TimeoutException) {
+      // Only the solver count matters, not how the run ends.
+    } finally {
+      busy.Release();
+    }
+    // Two empty tasks queued behind the abandoned check, so it has gone as far as it can, even if it yields once.
+    await engine.LargeThreadTaskFactory.StartNew(() => { });
+    await engine.LargeThreadTaskFactory.StartNew(() => { });
+    Assert.AreEqual(0, started);
+  }
+
+  [Test]
+  public async Task CheckTimedOutDuringItsResetStartsNoOtherSolver() {
+    var options = CommandLineOptions.FromArguments(TextWriter.Null);
+    options.TimeLimit = 1;
+    var started = 0;
+    options.CreateSolver = (_, _) => {
+      Interlocked.Increment(ref started);
+      return new UnansweredPingSolver();
+    };
+    // On the default scheduler the abandoned reset resumes inside Close, before the assertion.
+    var engine = new ExecutionEngine(options, new VerificationResultCache(), TaskScheduler.Default);
+    Assert.AreEqual(0, Parser.Parse("procedure Foo(x: int) {\n  assert true;\n}", "fakeFilename1", out var program));
+    var task = (await engine.GetVerificationTasks(program))[0];
+    try {
+      await task.TryRun()!.ToTask();
+    } catch (TimeoutException) {
+      // Only the solver count matters, not how the run ends.
+    }
+    Assert.AreEqual(1, started);
+  }
+
+  [Test]
+  public void ProverClosedWhileItStartsASolverClosesThatSolver() {
+    var options = CommandLineOptions.FromArguments(TextWriter.Null);
+    var dead = new UnansweredPingSolver();
+    dead.Close();
+    var replacement = new UnansweredPingSolver();
+    SMTLibInteractiveTheoremProver prover = null;
+    options.CreateSolver = (_, _) => {
+      if (prover == null) {
+        return dead;
+      }
+      // Close runs while the replacement starts.
+      prover.Close();
+      return replacement;
+    };
+    var gen = new VCExpressionGenerator();
+    prover = new SMTLibInteractiveTheoremProver(options, new SMTLibSolverOptions(options), gen,
+      new SMTLibProverContext(gen, new VCGenerationOptions(options, new List<string>()), options));
+    // The ping after the reset fails, so the prover starts another solver.
+    Assert.ThrowsAsync<ProverDiedException>(() => prover.Reset(gen));
+    Assert.IsTrue(replacement.Closed);
+  }
+
+  [Test]
   public async Task FromSeedResetsState() {
     var options = CommandLineOptions.FromArguments(TextWriter.Null);
     options.VcsCores = 1;
@@ -772,6 +846,21 @@ procedure easy() ensures 1 + 1 == 0; {
       } else {
         base.Send(request);
       }
+    }
+  }
+
+  private class UnansweredPingSolver : NoopSolver {
+    private readonly TaskCompletionSource pong = new();
+
+    public bool Closed => pong.Task.IsCompleted;
+
+    public override Task PingPong() {
+      return pong.Task;
+    }
+
+    // Like a solver process, whose output ends once it is closed.
+    public override void Close() {
+      pong.TrySetException(new ProverDiedException());
     }
   }
 

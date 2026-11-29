@@ -215,11 +215,11 @@ namespace Microsoft.Boogie.SMTLib
 
         FlushLogFile();
 
-        Close();
+        CloseProcess();
 
         return result;
       } finally {
-        Close();
+        CloseProcess();
       }
     }
 
@@ -318,18 +318,7 @@ namespace Microsoft.Boogie.SMTLib
 
     protected void SetupProcess()
     {
-      Process?.Close();
-      Process = libOptions.CreateSolver(libOptions, options);
-
-      Process.AddErrorHandler(HandleProverError);
-    }
-
-    public override void Close()
-    {
-      base.Close();
-      Process?.Close();
-      Process = null;
-      CloseLogFile();
+      StartProcess().AddErrorHandler(HandleProverError);
     }
   }
 }

@@ -7,12 +7,15 @@ using System.Diagnostics.Contracts;
 using Microsoft.Boogie.VCExprAST;
 using Microsoft.Boogie.TypeErasure;
 using System.Text;
+using System.Threading;
 
 namespace Microsoft.Boogie.SMTLib
 {
   public abstract class SMTLibProcessTheoremProver : ProverInterface
   {
     protected SMTLibSolver Process;
+    // Set by Close, which can run while a check that was given up on still uses this prover.
+    private volatile bool closed;
     protected SMTLibOptions libOptions;
     protected SMTLibProverContext ctx;
     protected VCExpressionGenerator gen;
@@ -72,6 +75,38 @@ namespace Microsoft.Boogie.SMTLib
         }
       }
     }
+
+    protected SMTLibSolver StartProcess()
+    {
+      if (closed)
+      {
+        throw new ProverDiedException();
+      }
+      Interlocked.Exchange(ref Process, null)?.Close();
+      var solver = libOptions.CreateSolver(libOptions, options);
+      // Exchanged rather than assigned, so that Close sees this solver or the check below sees that Close ran.
+      Interlocked.Exchange(ref Process, solver);
+      if (closed)
+      {
+        Interlocked.Exchange(ref Process, null)?.Close();
+        throw new ProverDiedException();
+      }
+      return solver;
+    }
+
+    protected void CloseProcess()
+    {
+      Interlocked.Exchange(ref Process, null)?.Close();
+      CloseLogFile();
+    }
+
+    public override void Close()
+    {
+      closed = true;
+      base.Close();
+      CloseProcess();
+    }
+
     protected ScopedNamer GetNamer(SMTLibOptions libOptions, ProverOptions options, ScopedNamer namer = null)
     {
       ScopedNamer result = (options.RandomSeed, libOptions.NormalizeNames) switch
