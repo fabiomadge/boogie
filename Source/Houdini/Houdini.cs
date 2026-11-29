@@ -1498,8 +1498,13 @@ namespace Microsoft.Boogie.Houdini
       try {
         return await session.Verify(proverInterface, GetAssignmentWithStages(stage, completedStages), GetErrorLimit());
       }
-      // A dead solver would fail every later check too.
-      catch (UnexpectedProverOutputException upo) when (upo is not ProverDiedException)
+      catch (ProverDiedException)
+      {
+        // PROTOTYPE A+: name the check; a dead solver would fail every later check too.
+        Options.OutputWriter.WriteLine("Advisory: the solver died while checking {0}", session.Description);
+        throw;
+      }
+      catch (UnexpectedProverOutputException upo)
       {
         Contract.Assume(upo != null);
         return (SolverOutcome.Undetermined, null);
