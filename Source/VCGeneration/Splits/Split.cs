@@ -888,7 +888,16 @@ namespace VC
       public VerificationRunResult ReadOutcome(int iteration, Checker checker, VerifierCallback callback)
       {
         Contract.EnsuresOnThrow<UnexpectedProverOutputException>(true);
-        SolverOutcome outcome = Cce.NonNull(checker).ReadOutcome();
+        SolverOutcome outcome;
+        try
+        {
+          outcome = Cce.NonNull(checker).ReadOutcome();
+        }
+        catch (ProverDiedException e)
+        {
+          e.SolverErrors = SolverErrorsSoFar();
+          throw;
+        }
 
         if (Options.Trace && SplitIndex >= 0)
         {
@@ -916,7 +925,7 @@ namespace VC
           ResourceCount: resourceCount,
           SolverUsed: (Options as SMTLibSolverOptions)?.Solver,
           DeclarationsAfterPruning: PrunedDeclarations
-          );
+          ) { SolverErrors = SolverErrorsSoFar() };
         callback.OnVCResult(result);
 
         if (Options.VcsDumpSplits)
@@ -930,6 +939,16 @@ namespace VC
       public List<Counterexample> Counterexamples { get; } = new();
 
       public HashSet<TrackedNodeComponent> CoveredElements { get; } = new();
+
+      public List<string> SolverErrors { get; } = new();
+
+      private IReadOnlyList<string> SolverErrorsSoFar()
+      {
+        lock (SolverErrors)
+        {
+          return SolverErrors.ToList();
+        }
+      }
 
       /// <summary>
       /// As a side effect, updates "this.parent.CumulativeAssertionCount".

@@ -504,6 +504,15 @@ namespace VC
         split.CoveredElements.Add(elt);
       }
 
+      public override void OnProverError(string message)
+      {
+        // The solver's error output reaches this on another thread than its check.
+        lock (split.SolverErrors)
+        {
+          split.SolverErrors.Add(message);
+        }
+      }
+
       public ErrorReporter(VCGenOptions options,
         ControlFlowIdMap<Absy> absyIds,
         IList<Block> blocks,

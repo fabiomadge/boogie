@@ -9,4 +9,6 @@ public interface ProofRun {
   List<Counterexample> Counterexamples { get; }
 
   HashSet<TrackedNodeComponent> CoveredElements { get;  }
+
+  List<string> SolverErrors { get; }
 }
